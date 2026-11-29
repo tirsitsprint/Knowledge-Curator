@@ -20,3 +20,12 @@ db.sqlite3
 .vscode/
 .DS_Store
 Thumbs.db
+# Local database
+*.sqlite3
+db.sqlite3
+
+# Startup logs
+startup/*.log
+
+# Logs
+*.log
