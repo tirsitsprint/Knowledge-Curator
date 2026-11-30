@@ -225,7 +225,7 @@ async def handle_incoming_text(update, context):
         synthesizer.distill_to_curriculum
     )(archive.title, archive.raw_extracted_text)
 
-    # Save the generated lesson in the database.
+      # Save the complete AI-generated lesson in the database.
     draft = await sync_to_async(
         CurriculumDraft.objects.create
     )(
@@ -234,10 +234,11 @@ async def handle_incoming_text(update, context):
         difficulty_level=lesson.difficulty_level,
         core_insight=lesson.core_insight,
         takeaway_points=lesson.takeaway_points,
+        practical_example=lesson.practical_example,
         practical_exercise=lesson.practical_exercise,
+        key_takeaway=lesson.key_takeaway,
         suggested_tags=lesson.suggested_tags,
     )
-
     # Send the lesson to the administrator for approval.
     await TelegramInterfaceService.dispatch_draft_for_review(draft)
 
