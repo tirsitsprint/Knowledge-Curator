@@ -22,7 +22,10 @@ async def start_command(update, context):
         return
 
     sender_id = str(update.effective_user.id)
-    admin_id = str(settings.TELEGRAM_ADMIN_CHAT_ID)
+    admin_id = str(
+        getattr(settings, "TELEGRAM_ADMIN_USER_ID", None)
+        or settings.TELEGRAM_ADMIN_CHAT_ID
+    )
 
     if sender_id != admin_id:
         await update.message.reply_text(
@@ -69,6 +72,15 @@ class Command(BaseCommand):
                 handle_incoming_text,
             )
         )
+
+        async def application_error_handler(update, context):
+            import logging
+            logging.getLogger(__name__).exception(
+                "Telegram reviewer application error",
+                exc_info=context.error,
+            )
+
+        app.add_error_handler(application_error_handler)
 
         # Keeps the bot listening for Telegram updates.
         app.run_polling()

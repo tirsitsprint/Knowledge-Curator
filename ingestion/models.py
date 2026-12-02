@@ -12,6 +12,11 @@ class Source(models.Model):
     url = models.URLField(max_length=500, unique=True)
     is_active = models.BooleanField(default=True)
     last_polled_at = models.DateTimeField(null=True, blank=True)
+    poll_interval_minutes = models.PositiveIntegerField(default=60)
+    robots_allowed = models.BooleanField(
+        default=True,
+        help_text="Set false to prevent the system from fetching this source.",
+    )
 
     def __str__(self):
         return self.name
@@ -32,7 +37,10 @@ class ArchivedContent(models.Model):
         unique=True,
         db_index=True
     )
-    raw_extracted_text = models.TextField()
+    raw_extracted_text = models.TextField(blank=True, default="")
+    extraction_error = models.TextField(blank=True, default="")
+    generation_error = models.TextField(blank=True, default="")
+    discovery_date = models.DateTimeField(auto_now_add=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     def save(self, *args, **kwargs):
@@ -54,6 +62,7 @@ class CurriculumDraft(models.Model):
         PENDING_REVIEW = "PENDING", "Pending Review"
         IN_EDITING = "EDITING", "In Editing"
         APPROVED = "APPROVED", "Approved"
+        PUBLISHING = "PUBLISHING", "Publishing"
         PUBLISHED = "PUBLISHED", "Published"
         REJECTED = "REJECTED", "Rejected"
 
@@ -112,6 +121,10 @@ class CurriculumDraft(models.Model):
     )
 
     scheduled_at = models.DateTimeField(null=True, blank=True)
+    published_at = models.DateTimeField(null=True, blank=True)
+    telegram_message_id = models.BigIntegerField(null=True, blank=True)
+    publication_error = models.TextField(blank=True, default="")
+    generation_error = models.TextField(blank=True, default="")
 
     admin_telegram_msg_id = models.BigIntegerField(
         null=True,

@@ -25,6 +25,15 @@ PUBLISHING_TIMES = [
 ]
 
 
+def is_configured_admin(update):
+    if not update.effective_user:
+        return False
+    configured_admin = getattr(settings, "TELEGRAM_ADMIN_USER_ID", None)
+    if not configured_admin:
+        configured_admin = getattr(settings, "TELEGRAM_ADMIN_CHAT_ID", None)
+    return bool(configured_admin) and str(update.effective_user.id) == str(configured_admin)
+
+
 def get_next_publish_slot():
     """Find the next free 9 AM or 3 PM publishing slot."""
     now = timezone.localtime(timezone.now())
@@ -35,6 +44,7 @@ def get_next_publish_slot():
         CurriculumDraft.objects.filter(
             status__in=[
                 CurriculumDraft.WorkflowStatus.APPROVED,
+                CurriculumDraft.WorkflowStatus.PUBLISHING,
                 CurriculumDraft.WorkflowStatus.PUBLISHED,
             ],
             scheduled_at__gte=timezone.now(),
@@ -114,11 +124,7 @@ async def handle_incoming_text(update, context):
     if not update.message or not update.effective_user:
         return
 
-    sender_id = str(update.effective_user.id)
-    admin_id = str(settings.TELEGRAM_ADMIN_CHAT_ID)
-
-    # Only the configured administrator can use this bot.
-    if sender_id != admin_id:
+    if not is_configured_admin(update):
         await update.message.reply_text(
             "⛔ Unauthorized. This is a private curator bot."
         )
@@ -157,7 +163,10 @@ async def handle_incoming_text(update, context):
         )
         return
 
-    target_url = matched_urls[0].rstrip(".,)")
+    target_url = ExtractionService.canonicalize_url(
+        matched_urls[0].rstrip(".,)")
+    )
+    target_hash = ExtractionService.generate_sha256(target_url)
 
     await update.message.reply_text(
         f"⏳ Extracting and creating a lesson from:\n"
@@ -192,14 +201,19 @@ async def handle_incoming_text(update, context):
     archive, archive_created = await sync_to_async(
         ArchivedContent.objects.get_or_create
     )(
-        canonical_url=target_url,
+        url_hash=target_hash,
         defaults={
             "source": source,
-            "title": target_url.rstrip("/").split("/")[-1]
-            or "Curated Note",
+            "title": target_url.rstrip("/").split("/")[-1] or "Curated Note",
+            "canonical_url": target_url,
             "raw_extracted_text": body,
         },
     )
+
+    if not archive_created and not archive.raw_extracted_text:
+        archive.raw_extracted_text = body
+        archive.extraction_error = ""
+        await sync_to_async(archive.save)()
 
     existing_draft = await sync_to_async(
         lambda: CurriculumDraft.objects.filter(
@@ -221,11 +235,19 @@ async def handle_incoming_text(update, context):
 
     synthesizer = PedagogicalSynthesizer()
 
-    lesson = await sync_to_async(
-        synthesizer.distill_to_curriculum
-    )(archive.title, archive.raw_extracted_text)
+    try:
+        lesson = await sync_to_async(
+            synthesizer.distill_to_curriculum
+        )(archive.title, archive.raw_extracted_text)
+    except Exception as error:
+        archive.generation_error = str(error)
+        await update.message.reply_text(
+            "⚠️ Lesson generation failed. The original article was preserved and can be retried."
+        )
+        archive.extraction_error = ""
+        await sync_to_async(archive.save)()
+        return
 
-      # Save the complete AI-generated lesson in the database.
     draft = await sync_to_async(
         CurriculumDraft.objects.create
     )(
@@ -251,12 +273,25 @@ async def handle_operator_button_click(update, context):
     query = update.callback_query
     await query.answer()
 
-    action, draft_id = query.data.split(":")
+    if not is_configured_admin(update):
+        await query.answer("Unauthorized.", show_alert=True)
+        return
+
+    if not query.data or ":" not in query.data:
+        return
+
+    action, draft_id = query.data.split(":", 1)
     draft = await sync_to_async(
         CurriculumDraft.objects.get
     )(id=int(draft_id))
 
     if action == "act_appr":
+        if draft.status in (
+            CurriculumDraft.WorkflowStatus.APPROVED,
+            CurriculumDraft.WorkflowStatus.PUBLISHED,
+        ):
+            await query.answer("This lesson has already been processed.", show_alert=True)
+            return
         # Assign the next available publishing time.
         slot = await sync_to_async(get_next_publish_slot)()
 
@@ -278,6 +313,9 @@ async def handle_operator_button_click(update, context):
         )
 
     elif action == "act_rejc":
+        if draft.status == CurriculumDraft.WorkflowStatus.PUBLISHED:
+            await query.answer("Published lessons cannot be rejected.", show_alert=True)
+            return
         draft.status = CurriculumDraft.WorkflowStatus.REJECTED
         draft.scheduled_at = None
 

@@ -11,6 +11,10 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 TELEGRAM_ADMIN_CHAT_ID = os.getenv("TELEGRAM_ADMIN_CHAT_ID")
+TELEGRAM_ADMIN_USER_ID = os.getenv(
+    "TELEGRAM_ADMIN_USER_ID",
+    TELEGRAM_ADMIN_CHAT_ID,
+)
 TELEGRAM_PUBLIC_CHANNEL_ID = os.getenv("TELEGRAM_PUBLIC_CHANNEL_ID")
 
 # Gemini API configuration
@@ -23,9 +27,10 @@ OPENAI_BASE_URL = os.getenv(
     "OPENAI_BASE_URL",
     "https://generativelanguage.googleapis.com/v1beta/openai/"
 )
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
 # Development secret key
-SECRET_KEY = 'django-insecure-change-this-before-deployment'
+SECRET_KEY = os.getenv("SECRET_KEY", "django-insecure-change-for-local-development")
 
 # Development settings
 DEBUG = True
